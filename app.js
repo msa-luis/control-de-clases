@@ -174,11 +174,11 @@ function renderHoy() {
   const today = classesOn(now);
   const inhabil = HOLIDAYS.includes(isoDate(now));
   $("clasesHoy").innerHTML = inhabil
-    ? `<div class="empty">🏖 Día inhábil — no hay clases.</div>`
+    ? `<div class="empty"><span class="empty-icon">🏖</span><strong>Día inhábil</strong><span>Hoy no hay clases.</span></div>`
     : today.length ? today.map(c => classCard(c, false)).join("")
-    : `<div class="empty">Hoy no tienes clases${now < TERM_START ? " (el cuatrimestre inicia el 6 de enero de 2027)" : ""}.</div>`;
+    : `<div class="empty"><span class="empty-icon">🌙</span><strong>Hoy no tienes clases</strong><span>${now < TERM_START ? "El cuatrimestre inicia el 6 de enero de 2027." : "Disfruta tu día, Jose."}</span></div>`;
   const upcoming = nextClasses(now, 4);
-  $("proximasClases").innerHTML = upcoming.length ? upcoming.map(c => classCard(c, true)).join("") : `<div class="empty">Sin clases próximas.</div>`;
+  $("proximasClases").innerHTML = upcoming.length ? upcoming.map(c => classCard(c, true)).join("") : `<div class="empty"><span class="empty-icon">📭</span><strong>Sin clases próximas</strong><span>No quedan sesiones en el cuatrimestre.</span></div>`;
 
   const current = today.find(c => now >= classDateTime(c, "start") && now < classDateTime(c, "end"));
   const next = upcoming.find(c => classDateTime(c, "start") > now);
@@ -236,12 +236,12 @@ function renderCalDay() {
   const date = parseISO(calSelected);
   $("calDayTitle").textContent = "Clases · " + fmtDate(date);
   let html = "";
-  if (HOLIDAYS.includes(calSelected)) html += `<div class="empty">🏖 Día inhábil — no hay clases.</div>`;
+  if (HOLIDAYS.includes(calSelected)) html += `<div class="empty"><span class="empty-icon">🏖</span><strong>Día inhábil</strong><span>No hay clases este día.</span></div>`;
   const exams = EXAMS.filter(e => e.date === calSelected);
   exams.forEach(e => { const g = groupById(e.groupId); html += `<div class="item"><h3>📝 Examen Unidad ${e.unit} · ${g ? esc(g.code) : ""}</h3><p>${e.start}–${e.end}</p></div>`; });
   if (MILESTONE.date === calSelected) html += `<div class="item"><h3>⭐ ${esc(MILESTONE.title)}</h3><p>${MILESTONE.start}</p></div>`;
   const cls = classesOn(date);
-  html += cls.length ? cls.map(c => classCard(c, false)).join("") : (HOLIDAYS.includes(calSelected) ? "" : `<div class="empty">Sin clases este día.</div>`);
+  html += cls.length ? cls.map(c => classCard(c, false)).join("") : (HOLIDAYS.includes(calSelected) ? "" : `<div class="empty"><span class="empty-icon">🌙</span><strong>Sin clases este día</strong><span>No tienes sesiones programadas.</span></div>`);
   $("calDayClasses").innerHTML = html;
 }
 
@@ -355,7 +355,7 @@ function renderGroups() {
       <p>${acts} actividad(es) guardada(s)</p>
       <span class="gw-code">Código: ${esc(g.classCode || "—")}</span>
     </div>`;
-  }).join("") || `<div class="empty">Sin grupos. Agrega uno con + Grupo.</div>`;
+  }).join("") || `<div class="empty"><span class="empty-icon">👥</span><strong>Sin grupos</strong><span>Agrega uno con el botón + Grupo.</span></div>`;
   document.querySelectorAll(".group-window").forEach(el => {
     const id = el.dataset.group;
     let timer = null, longPressed = false;
@@ -543,7 +543,7 @@ function renderActivities() {
         <button class="btn ghost small" data-mail="${a.id}">✉ Avisar por correo</button>
         <button class="btn danger small" data-delact="${a.id}">Eliminar</button>
       </div></div>`;
-  }).join("") : `<div class="empty">Sin actividades guardadas. Dicta una con el micrófono 🎙 o captura el formulario.</div>`;
+  }).join("") : `<div class="empty"><span class="empty-icon">📝</span><strong>Sin actividades guardadas</strong><span>Dicta una con el micrófono 🎙 o captura el formulario de arriba.</span></div>`;
   document.querySelectorAll("[data-delact]").forEach(b => b.addEventListener("click", () => {
     state.activities = state.activities.filter(a => a.id !== b.dataset.delact); saveState(); renderActivities(); renderGroups();
   }));
@@ -640,7 +640,7 @@ function renderNews() {
       <input type="checkbox" class="news-check" value="${n.id}">
       <div><h3>${esc(n.title)}</h3><p>${esc(n.body)}</p>
       <p class="small">${new Date(n.time).toLocaleString("es-MX")}</p></div>
-    </div>`).join("") : `<div class="empty">Sin novedades 🎉</div>`;
+    </div>`).join("") : `<div class="empty"><span class="empty-icon">🎉</span><strong>Sin novedades</strong><span>Aquí verás quién entregó cada actividad y las alarmas de alumnos en rojo.</span></div>`;
 }
 function deleteSelectedNews() {
   const ids = Array.from(document.querySelectorAll(".news-check:checked")).map(c => c.value);
@@ -669,7 +669,7 @@ function renderGrades() {
         <div class="progress"><i style="width:${s.avg * 10}%;background:${hex}"></i></div></div>
       <button class="btn danger small" data-delgrade="${s.id}">Quitar</button>
     </div>`;
-  }).join("") : `<div class="empty">Sin alumnos visibles en el semáforo.</div>`;
+  }).join("") : `<div class="empty"><span class="empty-icon">🚦</span><strong>Sin alumnos visibles</strong><span>Agrega alumnos abajo o restaura los que marcaste leídos.</span></div>`;
   document.querySelectorAll("[data-delgrade]").forEach(b => b.addEventListener("click", () => {
     state.grades = state.grades.filter(s => s.id !== b.dataset.delgrade); saveState(); renderGrades();
   }));
