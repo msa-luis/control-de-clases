@@ -64,7 +64,7 @@ let googleCourses = [];
 
 function defaultState() {
   return {
-    settings: { name: "Jose", theme: "aurora", clientId: "" },
+    settings: { name: "Jose", theme: "aurora", clientId: "971998713543-bqdgj77f66a5lkk3muu0e0qu9npla197.apps.googleusercontent.com" },
     groups: JSON.parse(JSON.stringify(BASE_GROUPS)),
     deletedBase: [],
     activities: [],
@@ -724,7 +724,7 @@ function loadGis() {
   });
 }
 async function connectGoogle() {
-  const clientId = (state.settings.clientId || "").trim();
+  const clientId = (state.settings.clientId || "").trim() || "971998713543-bqdgj77f66a5lkk3muu0e0qu9npla197.apps.googleusercontent.com";
   if (!clientId) {
     showModal("Falta el client ID web", `<p>Para sincronizar de verdad necesitas crear en Google Cloud un cliente OAuth tipo <strong>Aplicación web</strong>, agregar <strong>https://msa-luis.github.io</strong> como origen autorizado y pegar el client ID en <strong>Ajustes</strong>.</p><p class="muted">Sin eso, la página funciona completa en modo local.</p>`,
       [{ label: "Ir a Ajustes", cls: "primary", fn: () => switchTab("ajustes") }, { label: "Cancelar", fn: null }]);
