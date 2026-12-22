@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Control de Clases</title>
+<meta name="description" content="Control de Clases de Jose Luis Moreno Ortiz — UPB, Ingeniería en Agrobiotecnología, ene–abr 2027">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎓</text></svg>">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-theme="aurora">
+<div class="bg-glow" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-icon">🎓</div>
+    <div>
+      <h1>Control de Clases</h1>
+      <p>Jose Luis Moreno Ortiz · UPB · Ingeniería en Agrobiotecnología</p>
+    </div>
+  </div>
+  <div class="term-chip">Cuatrimestre<br><strong>6 ene – 30 abr 2027</strong></div>
+</header>
+
+<nav class="tabs" id="tabs" role="tablist">
+  <button data-tab="hoy" class="active">◉<span>Hoy</span></button>
+  <button data-tab="calendario">▦<span>Calendario</span></button>
+  <button data-tab="classroom">🎓<span>Classroom</span><em id="badgeNovedades" class="badge" hidden>0</em></button>
+  <button data-tab="examenes">✎<span>Exámenes</span></button>
+  <button data-tab="graficos">◔<span>Gráficos</span></button>
+  <button data-tab="ajustes">⚙<span>Ajustes</span></button>
+</nav>
+
+<main>
+  <!-- HOY -->
+  <section id="tab-hoy" class="tab-panel active">
+    <div class="hero card">
+      <div class="hero-text">
+        <h2 id="saludo">Hola, Jose</h2>
+        <p id="fechaHoy" class="muted"></p>
+        <p id="estadoHoy" class="hero-status"></p>
+        <div class="hero-actions">
+          <button class="btn primary" data-goto="classroom">🎙 Dictar actividad</button>
+          <button class="btn ghost" data-goto="calendario">Ver calendario</button>
+        </div>
+      </div>
+      <div class="ring-wrap">
+        <svg class="ring" viewBox="0 0 140 140" aria-hidden="true">
+          <circle class="ring-bg" cx="70" cy="70" r="60"></circle>
+          <circle id="ringFg" class="ring-fg" cx="70" cy="70" r="60"></circle>
+        </svg>
+        <div class="ring-center"><strong id="ringMain">—</strong><small id="ringSub">próxima clase</small></div>
+      </div>
+    </div>
+    <h3 class="section-title">Clases de hoy</h3>
+    <div id="clasesHoy" class="class-list"></div>
+    <h3 class="section-title">Próximas clases</h3>
+    <div id="proximasClases" class="class-list"></div>
+  </section>
+
+  <!-- CALENDARIO -->
+  <section id="tab-calendario" class="tab-panel">
+    <div class="card">
+      <div class="cal-head">
+        <button class="btn ghost small" id="calPrev">‹</button>
+        <h2 id="calTitle"></h2>
+        <button class="btn ghost small" id="calNext">›</button>
+      </div>
+      <div class="cal-legend">
+        <span><i class="dot dot-clase"></i>Clase</span>
+        <span><i class="dot dot-examen"></i>Examen</span>
+        <span><i class="dot dot-inhabil"></i>Inhábil</span>
+        <span><i class="dot dot-hito"></i>Hito</span>
+      </div>
+      <div class="cal-grid cal-dow"><span>Lu</span><span>Ma</span><span>Mi</span><span>Ju</span><span>Vi</span><span>Sá</span><span>Do</span></div>
+      <div class="cal-grid" id="calGrid"></div>
+      <div class="cal-actions"><button class="btn ghost small" id="calToday">Ir a hoy</button></div>
+    </div>
+    <h3 class="section-title" id="calDayTitle">Clases del día</h3>
+    <div id="calDayClasses" class="class-list"></div>
+  </section>
+
+  <!-- CLASSROOM -->
+  <section id="tab-classroom" class="tab-panel">
+    <div class="card sync-card">
+      <div>
+        <h2>🔗 Sincronización con Google Classroom</h2>
+        <p id="syncStatus" class="muted"></p>
+      </div>
+      <div class="sync-actions">
+        <button class="btn primary" id="btnConnect">Conectar Google Classroom</button>
+        <a class="btn ghost" href="https://classroom.google.com" target="_blank" rel="noopener">Abrir Classroom ↗</a>
+      </div>
+    </div>
+
+    <div class="card mic-card">
+      <button id="btnMic" class="mic-btn" title="Dictar actividad, tarea o aviso">🎙</button>
+      <div class="mic-text">
+        <h2>Dictar por voz</h2>
+        <p class="muted">Ejemplo: <em>“Actividad para ocho A, reporte de extracción de ADN, que entreguen en PDF, para el viernes”</em></p>
+        <p id="micStatus" class="mic-status"></p>
+        <div class="mic-fallback">
+          <input id="voiceText" type="text" placeholder="…o escribe aquí la instrucción y toca Interpretar">
+          <button class="btn ghost" id="btnParseVoice">Interpretar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="row-between">
+      <h3 class="section-title">Tus grupos</h3>
+      <button class="btn primary small" id="btnAddGroup">+ Grupo</button>
+    </div>
+    <p class="muted hint">Mantén oprimido un grupo para eliminarlo.</p>
+    <div id="groupWindows" class="group-grid"></div>
+
+    <div id="groupDetail"></div>
+
+    <div class="card" id="activityCard">
+      <h2 id="activityFormTitle">Nueva actividad / tarea / aviso</h2>
+      <form id="activityForm">
+        <div class="form-grid">
+          <label>Tipo
+            <select id="actType">
+              <option value="actividad">Actividad</option>
+              <option value="tarea">Tarea</option>
+              <option value="aviso">Aviso</option>
+            </select>
+          </label>
+          <label>Grupo
+            <select id="actGroup"></select>
+          </label>
+          <label>Fecha de entrega
+            <input id="actDue" type="date">
+          </label>
+          <label>Puntos
+            <input id="actPoints" type="number" min="0" step="1" value="100">
+          </label>
+        </div>
+        <label>Título
+          <input id="actTitle" type="text" required placeholder="Ej. Reporte de extracción de ADN">
+        </label>
+        <label>Plantilla de instrucciones
+          <select id="actTemplate">
+            <option value="general">General</option>
+            <option value="laboratorio">Práctica de laboratorio</option>
+            <option value="reporte">Reporte</option>
+            <option value="exposicion">Exposición</option>
+            <option value="cuestionario">Cuestionario</option>
+            <option value="tutoria">Tarea de tutoría</option>
+          </select>
+        </label>
+        <label>Instrucciones para los alumnos
+          <textarea id="actInstructions" rows="4"></textarea>
+        </label>
+        <div class="rubric-head">
+          <h3>Rúbrica automática</h3>
+          <span id="rubricSum" class="chip"></span>
+          <button type="button" class="btn ghost small" id="btnRegenRubric">↻ Regenerar</button>
+          <button type="button" class="btn ghost small" id="btnAddCriterion">+ Criterio</button>
+        </div>
+        <div id="rubricRows"></div>
+        <p class="muted small">Niveles: Excelente 100% · Bueno 85% · Suficiente 70% · Insuficiente 50% de cada criterio. La rúbrica se incluye en la descripción enviada a Classroom.</p>
+        <div class="form-actions">
+          <button type="submit" class="btn primary">Guardar actividad</button>
+          <button type="button" class="btn ghost" id="btnPublish">Guardar y publicar en Classroom</button>
+        </div>
+        <p id="activityMsg" class="mic-status"></p>
+      </form>
+    </div>
+
+    <h3 class="section-title">Actividades guardadas</h3>
+    <div id="activityList" class="stack"></div>
+
+    <div class="card">
+      <div class="row-between">
+        <h2>🔔 Novedades</h2>
+        <div class="inline-actions">
+          <button class="btn ghost small" id="btnSelectAllNews">Seleccionar todas</button>
+          <button class="btn danger small" id="btnDeleteNews">Marcar leídas y eliminar</button>
+        </div>
+      </div>
+      <p class="muted small" id="newsCount"></p>
+      <div id="newsList" class="stack"></div>
+    </div>
+
+    <div class="card">
+      <div class="row-between">
+        <h2>🚦 Semáforo de calificaciones</h2>
+        <div class="inline-actions">
+          <button class="btn ghost small" id="btnSelectAllGrades">Seleccionar todos</button>
+          <button class="btn danger small" id="btnDismissGrades">Marcar leídos y quitar</button>
+        </div>
+      </div>
+      <p class="muted small">🟢 ≥ 8.0 · 🟡 6.0–7.9 · 🔴 &lt; 6.0 o con faltantes. Datos de ejemplo editables: agrega alumnos reales abajo.</p>
+      <div id="gradeCounts" class="grade-counts"></div>
+      <div id="gradeList" class="stack"></div>
+      <form id="gradeForm" class="form-grid grade-form">
+        <label>Alumno<input id="grName" required placeholder="Nombre"></label>
+        <label>Grupo<select id="grGroup"></select></label>
+        <label>Promedio /10<input id="grAvg" type="number" min="0" max="10" step="0.1" required></label>
+        <label>Faltantes<input id="grMissing" type="number" min="0" step="1" value="0"></label>
+        <button class="btn primary" type="submit">+ Agregar alumno</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- EXÁMENES -->
+  <section id="tab-examenes" class="tab-panel">
+    <div class="card">
+      <h2>Exámenes parciales · Biología Molecular</h2>
+      <p class="muted">4 unidades, un examen por mes. Todo listo el 15 de abril; captura límite 16 de abril de 2027.</p>
+      <div id="examProgress"></div>
+    </div>
+    <div id="examList" class="stack"></div>
+  </section>
+
+  <!-- GRÁFICOS -->
+  <section id="tab-graficos" class="tab-panel">
+    <div class="chart-grid">
+      <div class="card"><h2>Módulos por grupo</h2><canvas id="chartModules" width="520" height="300"></canvas><div id="modulesLegend" class="legend"></div></div>
+      <div class="card"><h2>Avance del cuatrimestre</h2><canvas id="chartTerm" width="360" height="300"></canvas><p id="termInfo" class="muted center"></p></div>
+      <div class="card"><h2>Sesiones por semana</h2><canvas id="chartWeekly" width="520" height="260"></canvas><p class="muted small">8 sesiones semanales · 14 módulos por semana en semanas completas.</p></div>
+      <div class="card"><h2>Resumen</h2><div id="statsGrid" class="stats-grid"></div></div>
+    </div>
+  </section>
+
+  <!-- AJUSTES -->
+  <section id="tab-ajustes" class="tab-panel">
+    <div class="card">
+      <h2>Ajustes</h2>
+      <label>Nombre para el saludo
+        <input id="setName" type="text" placeholder="Jose">
+      </label>
+      <h3>Tema de color</h3>
+      <div class="theme-row" id="themeRow">
+        <button data-theme="aurora" class="theme-swatch aurora">Aurora</button>
+        <button data-theme="oceano" class="theme-swatch oceano">Océano</button>
+        <button data-theme="atardecer" class="theme-swatch atardecer">Atardecer</button>
+        <button data-theme="neon" class="theme-swatch neon">Neón</button>
+        <button data-theme="claro" class="theme-swatch claro">Claro</button>
+      </div>
+      <h3>Google Classroom (OAuth web)</h3>
+      <p class="muted small">Para sincronizar de verdad necesitas un <strong>client ID web</strong> de Google Cloud (tipo “Aplicación web”) con este dominio en los orígenes autorizados. Pégalo aquí; se guarda solo en tu navegador. Sin client ID, todo queda guardado localmente.</p>
+      <label>Client ID web
+        <input id="setClientId" type="text" placeholder="1234567890-abc….apps.googleusercontent.com">
+      </label>
+      <div class="form-actions">
+        <button class="btn primary" id="btnSaveSettings">Guardar ajustes</button>
+        <button class="btn ghost" id="btnRestoreGroups">Restaurar grupos base</button>
+        <button class="btn danger" id="btnResetData">Borrar datos locales</button>
+      </div>
+      <p id="settingsMsg" class="mic-status"></p>
+    </div>
+    <div class="card">
+      <h2>Acerca de</h2>
+      <p class="muted">Control de Clases · Universidad Politécnica del Bicentenario · Ingeniería en Agrobiotecnología.<br>
+      Grupos BM IABT8A/8B y Tutoría IAT2C/IABT5A · Cuatrimestre 6 de enero – 30 de abril de 2027.<br>
+      Días inhábiles: 1 de febrero, 15 de marzo y 22–26 de marzo de 2027.</p>
+    </div>
+  </section>
+</main>
+
+<footer>Control de Clases · Hecha para Jose · Los datos se guardan en tu navegador (localStorage)</footer>
+
+<div id="modalBackdrop" class="modal-backdrop" hidden>
+  <div class="modal card" role="dialog" aria-modal="true">
+    <h2 id="modalTitle"></h2>
+    <div id="modalBody"></div>
+    <div class="form-actions" id="modalActions"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
