@@ -55,3 +55,9 @@ Sin client ID no se inventa ninguna sincronización: todo queda local.
 4. En 1–2 minutos el sitio queda en https://msa-luis.github.io/control-de-clases/
 
 Cada cambio que subas a `main` se publica automáticamente.
+
+## Evaluación con Gemini (v1.0.20 web)
+- Cada actividad tiene **🤖 Evaluar actividad** y **📋 Rúbrica** (editable, guardada en localStorage por actividad; automática si no hay adjunta). En el detalle de grupo, «Traer actividades de Classroom» lista las actividades reales del curso.
+- Dos modos: **⚡ Automática** (evalúa, asigna nota y devuelve a todos) y **👁 Revisar antes de enviar** (resultados primero, botón «Asignar y devolver»). Recuerda la última opción.
+- La clave de Gemini se pega una vez en **Ajustes** y queda solo en localStorage del navegador: esta página es pública y ninguna clave va en el código. Modelo por defecto: `gemini-3.5-flash-lite`.
+- Lee texto y archivos de Drive legibles (Docs/Slides/Sheets/texto); PDF/imagen se marca no legible y no se califica a ciegas. Sin entrega tampoco se califica.

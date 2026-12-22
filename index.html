@@ -6,7 +6,7 @@
 <title>Control de Clases</title>
 <meta name="description" content="Control de Clases de Jose Luis Moreno Ortiz — UPB, Ingeniería en Agrobiotecnología, ene–abr 2027">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎓</text></svg>">
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body data-theme="aurora">
 <div class="bg-glow" aria-hidden="true"></div>
@@ -244,6 +244,18 @@
       <label>Client ID web
         <input id="setClientId" type="text" placeholder="1234567890-abc….apps.googleusercontent.com">
       </label>
+      <h3>🤖 Gemini (evaluación automática)</h3>
+      <p class="muted small">Pega tu clave de Gemini <strong>una sola vez</strong> aquí: queda guardada solo en este navegador (localStorage), nunca en el código de esta página pública. Puedes crearla en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Con ella, el botón «Evaluar actividad» califica conforme a la rúbrica sobre 100.</p>
+      <label>Clave de Gemini
+        <input id="setGeminiKey" type="password" placeholder="Pega tu clave de Gemini" autocomplete="off">
+      </label>
+      <label>Modelo de Gemini
+        <input id="setGeminiModel" type="text" placeholder="gemini-3.5-flash-lite">
+      </label>
+      <div class="form-actions">
+        <button class="btn ghost" id="btnTestGemini" type="button">Probar Gemini</button>
+      </div>
+      <p id="geminiMsg" class="mic-status"></p>
       <div class="form-actions">
         <button class="btn primary" id="btnSaveSettings">Guardar ajustes</button>
         <button class="btn ghost" id="btnRestoreGroups">Restaurar grupos base</button>
@@ -274,6 +286,6 @@
   </div>
 </div>
 
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

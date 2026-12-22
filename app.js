@@ -64,7 +64,8 @@ let googleCourses = [];
 
 function defaultState() {
   return {
-    settings: { name: "Jose", theme: "aurora", clientId: "971998713543-bqdgj77f66a5lkk3muu0e0qu9npla197.apps.googleusercontent.com" },
+    settings: { name: "Jose", theme: "aurora", clientId: "971998713543-bqdgj77f66a5lkk3muu0e0qu9npla197.apps.googleusercontent.com", geminiKey: "", geminiModel: "gemini-3.5-flash-lite", evalAuto: null },
+    rubrics: {},
     groups: JSON.parse(JSON.stringify(BASE_GROUPS)),
     deletedBase: [],
     activities: [],
@@ -87,7 +88,11 @@ function loadState() {
     if (!raw) return defaultState();
     const s = JSON.parse(raw);
     const d = defaultState();
-    return Object.assign(d, s, { settings: Object.assign(d.settings, s.settings || {}) });
+    const merged = Object.assign(d, s, { settings: Object.assign(d.settings, s.settings || {}) });
+    if (!merged.settings.geminiModel || merged.settings.geminiModel.startsWith("gemini-2.5"))
+      merged.settings.geminiModel = "gemini-3.5-flash-lite";
+    if (!merged.rubrics) merged.rubrics = {};
+    return merged;
   } catch (e) { return defaultState(); }
 }
 function saveState() { localStorage.setItem(LS_KEY, JSON.stringify(state)); }
@@ -450,9 +455,15 @@ function renderGroupDetail() {
       <button class="btn ghost small" id="btnCopyInvites">Copiar correos</button>
       <a class="btn ghost small" id="btnMailInvites" href="#">Enviar invitaciones por correo</a>
     </div>
+    <h3>📚 Actividades en Classroom</h3>
+    <div class="btn-grid">
+      <button class="btn ghost small" id="btnFetchCoursework">↻ Traer actividades de Classroom</button>
+    </div>
+    <div id="remoteActivities" class="stack" style="margin-top:10px"></div>
     <div id="inviteList">${invites.length ? invites.map(e => `<span class="tag">${esc(e)}</span>`).join("") : `<p class="muted small">Sin correos guardados para este grupo.</p>`}</div>
   </div>`;
   $("btnCopyCode").addEventListener("click", () => copyText(g.classCode || "", "Código copiado: " + g.classCode));
+  $("btnFetchCoursework").addEventListener("click", () => fetchRemoteActivities(g));
   $("btnDeleteGroup").addEventListener("click", () => confirmDeleteGroup(g.id));
   $("btnSaveInvites").addEventListener("click", () => {
     const emails = parseEmails($("inviteInput").value);
@@ -538,7 +549,9 @@ function renderActivities() {
       ${g ? esc(g.code) : ""}${a.due ? " · entrega " + fmtShort(a.due) : ""} · ${a.points} pts</p>
       <p>${esc(a.instructions)}</p>
       <p class="small">Rúbrica: ${a.rubric.map(r => esc(r.name) + " " + r.pct + "%").join(" · ") || "sin rúbrica"}</p>
-      <div class="inline-actions">
+      <div class="btn-grid">
+        <button class="btn primary small" data-eval="${a.id}">🤖 Evaluar actividad</button>
+        <button class="btn ghost small" data-rubric="${a.id}">📋 Rúbrica</button>
         <button class="btn ghost small" data-pub="${a.id}">Publicar en Classroom</button>
         <button class="btn ghost small" data-mail="${a.id}">✉ Avisar por correo</button>
         <button class="btn danger small" data-delact="${a.id}">Eliminar</button>
@@ -546,6 +559,12 @@ function renderActivities() {
   }).join("") : `<div class="empty"><span class="empty-icon">📝</span><strong>Sin actividades guardadas</strong><span>Dicta una con el micrófono 🎙 o captura el formulario de arriba.</span></div>`;
   document.querySelectorAll("[data-delact]").forEach(b => b.addEventListener("click", () => {
     state.activities = state.activities.filter(a => a.id !== b.dataset.delact); saveState(); renderActivities(); renderGroups();
+  }));
+  document.querySelectorAll("[data-eval]").forEach(b => b.addEventListener("click", () => {
+    const a = state.activities.find(x => x.id === b.dataset.eval); if (a) startEvaluation(a);
+  }));
+  document.querySelectorAll("[data-rubric]").forEach(b => b.addEventListener("click", () => {
+    const a = state.activities.find(x => x.id === b.dataset.rubric); if (a) rubricDialog(a);
   }));
   document.querySelectorAll("[data-pub]").forEach(b => b.addEventListener("click", () => {
     const a = state.activities.find(x => x.id === b.dataset.pub); if (a) publishActivity(a);
@@ -714,6 +733,7 @@ const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/classroom.coursework.students",
   "https://www.googleapis.com/auth/classroom.announcements",
   "https://www.googleapis.com/auth/classroom.rosters.readonly",
+  "https://www.googleapis.com/auth/drive.readonly",
   "openid", "email"
 ].join(" ");
 function renderSyncStatus() {
@@ -796,7 +816,8 @@ async function publishActivity(act) {
         body.dueDate = { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
         body.dueTime = { hours: 23, minutes: 59 };
       }
-      await classroomFetch("/v1/courses/" + course.id + "/courseWork", { method: "POST", body: JSON.stringify(body) });
+      const created = await classroomFetch("/v1/courses/" + course.id + "/courseWork", { method: "POST", body: JSON.stringify(body) });
+      if (created && created.id) { act.courseworkId = created.id; act.courseId = course.id; }
     }
     act.status = "publicada"; saveState(); renderActivities();
     $("activityMsg").textContent = "✓ Publicado en Classroom (" + course.name + ").";
@@ -805,12 +826,360 @@ async function publishActivity(act) {
   }
 }
 
+
+/* ---------- Evaluación con Gemini (como la APK v1.0.20) ----------
+   La clave la pega Jose una vez en Ajustes y vive solo en localStorage
+   de su navegador: NUNCA va incrustada en este código público. */
+let remoteActivities = [];
+
+function geminiModel() {
+  const m = (state.settings.geminiModel || "").trim();
+  return (!m || m.startsWith("gemini-2.5")) ? "gemini-3.5-flash-lite" : m;
+}
+function activityKey(act) { return act.courseworkId || act.id; }
+function autoRubricText(act) {
+  if (act.rubric && act.rubric.length)
+    return act.rubric.map(r => "• " + r.name + ": " + r.pct + "%").join("\n") +
+      "\nNiveles: Excelente 100% · Bueno 85% · Suficiente 70% · Insuficiente 50% de cada criterio.";
+  const t = ((act.title || "") + " " + (act.instructions || "")).toLowerCase();
+  const key = /laboratorio|practica|práctica|extraccion|extracción|pcr/.test(t) ? "laboratorio"
+    : /reporte|informe/.test(t) ? "reporte"
+    : /exposicion|exposición|presentacion|presentación/.test(t) ? "exposicion"
+    : /cuestionario|preguntas/.test(t) ? "cuestionario" : "general";
+  return TEMPLATES[key].rubric.map(r => "• " + r[0] + ": " + r[1] + "%").join("\n") +
+    "\nNiveles: Excelente 100% · Bueno 85% · Suficiente 70% · Insuficiente 50% de cada criterio.";
+}
+function effectiveRubric(act) {
+  const attached = state.rubrics[activityKey(act)];
+  return attached && attached.trim()
+    ? { text: attached, source: "Rúbrica adjunta (editable)" }
+    : { text: autoRubricText(act), source: "Rúbrica automática" };
+}
+function rubricDialog(act) {
+  const r = effectiveRubric(act);
+  showModal("📋 Rúbrica · " + act.title,
+    `<p class="muted small">${esc(r.source)}. Gemini evaluará conforme a esta rúbrica, sobre 100.</p>
+     <textarea id="rubricEdit" class="rubric-edit">${esc(r.text)}</textarea>`, [
+    { label: "Guardar rúbrica adjunta", cls: "primary", fn: () => {
+        state.rubrics[activityKey(act)] = $("rubricEdit").value.trim();
+        saveState(); toast("✓ Rúbrica adjunta guardada para esta actividad.");
+      } },
+    { label: "Usar automática", fn: () => {
+        delete state.rubrics[activityKey(act)]; saveState();
+        toast("Se usará la rúbrica automática.");
+      } },
+    { label: "Cancelar", fn: null }
+  ]);
+}
+async function fetchRemoteActivities(group) {
+  const box = $("remoteActivities");
+  if (!googleToken) {
+    box.innerHTML = `<div class="empty"><span class="empty-icon">🔗</span><strong>Classroom no conectado</strong><span>Toca «Conectar Google Classroom» arriba para traer las actividades reales y evaluarlas.</span></div>`;
+    return;
+  }
+  box.innerHTML = `<p class="eval-progress">Trayendo actividades…</p>`;
+  try {
+    if (!googleCourses.length) await fetchCourses();
+    const course = matchCourse(group);
+    if (!course) { box.innerHTML = `<div class="empty"><strong>Curso no encontrado</strong><span>No encontré ${esc(group.code)} en tu Classroom.</span></div>`; return; }
+    const data = await classroomFetch("/v1/courses/" + course.id + "/courseWork?pageSize=100&orderBy=updateTime desc");
+    remoteActivities = (data.courseWork || []).map(cw => ({
+      id: "remote-" + cw.id, courseworkId: cw.id, courseId: course.id, groupId: group.id,
+      type: "actividad", title: cw.title || "Actividad", instructions: cw.description || "",
+      points: cw.maxPoints || 100, rubric: [], status: "publicada", remote: true
+    }));
+    box.innerHTML = remoteActivities.length ? remoteActivities.map(a => `
+      <div class="item"><h3>📝 ${esc(a.title)}</h3>
+        <p><span class="tag done">✓ En Classroom</span>${esc(group.code)} · ${a.points} pts</p>
+        <div class="btn-grid">
+          <button class="btn primary small" data-eval-remote="${esc(a.id)}">🤖 Evaluar actividad</button>
+          <button class="btn ghost small" data-rubric-remote="${esc(a.id)}">📋 Rúbrica</button>
+        </div></div>`).join("")
+      : `<div class="empty"><span class="empty-icon">📭</span><strong>Sin actividades en Classroom</strong><span>Este curso aún no tiene actividades publicadas.</span></div>`;
+    box.querySelectorAll("[data-eval-remote]").forEach(b => b.addEventListener("click", () => {
+      const a = remoteActivities.find(x => x.id === b.dataset.evalRemote); if (a) startEvaluation(a);
+    }));
+    box.querySelectorAll("[data-rubric-remote]").forEach(b => b.addEventListener("click", () => {
+      const a = remoteActivities.find(x => x.id === b.dataset.rubricRemote); if (a) rubricDialog(a);
+    }));
+  } catch (e) {
+    box.innerHTML = `<div class="empty"><strong>No se pudieron traer</strong><span>${esc(e.message)}</span></div>`;
+  }
+}
+function startEvaluation(act) {
+  if (!state.settings.geminiKey) {
+    showModal("🤖 Falta tu clave de Gemini",
+      `<p>Pega tu clave de Gemini <strong>una sola vez</strong> en Ajustes: queda guardada solo en este navegador, nunca en el código de la página.</p>`, [
+      { label: "Ir a Ajustes", cls: "primary", fn: () => switchTab("ajustes") },
+      { label: "Cancelar", fn: null }]);
+    return;
+  }
+  if (!googleToken) {
+    showModal("🔗 Conecta Classroom",
+      `<p>Para evaluar necesito traer las entregas: toca «Conectar Google Classroom» y autoriza con tu cuenta institucional.</p>`, [
+      { label: "Conectar ahora", cls: "primary", fn: connectGoogle },
+      { label: "Cancelar", fn: null }]);
+    return;
+  }
+  const r = effectiveRubric(act);
+  const last = state.settings.evalAuto;
+  showModal("🤖 Evaluar actividad",
+    `<p><strong>${esc(act.title)}</strong></p>
+     <p class="muted small">${esc(r.source)} · Modelo ${esc(geminiModel())} · Calificación sobre 100</p>
+     <p><strong>⚡ Automática:</strong> Gemini evalúa a todos, asigna la nota y devuelve la entrega a cada alumno sin revisión previa.</p>
+     <p><strong>👁 Revisar antes de enviar:</strong> ves las calificaciones y la retroalimentación primero; nada se envía hasta que toques «Asignar y devolver».</p>
+     <p class="muted small">Sin entrega o con archivo no legible (PDF/imagen) no se califica a ciegas: queda reportado en el resumen.</p>`, [
+    { label: "⚡ Automática: evaluar y enviar a todos", cls: last === false ? "ghost" : "primary",
+      fn: () => { state.settings.evalAuto = true; saveState(); runEvaluation(act, true); } },
+    { label: "👁 Revisar antes de enviar", cls: last === false ? "primary" : "ghost",
+      fn: () => { state.settings.evalAuto = false; saveState(); runEvaluation(act, false); } },
+    { label: "📋 Ver rúbrica", fn: () => rubricDialog(act) },
+    { label: "Cancelar", fn: null }
+  ]);
+}
+function evalProgress(text) {
+  const el = $("evalProgress"); if (el) el.textContent = text;
+}
+async function resolveCoursework(act) {
+  if (act.courseId && act.courseworkId) return act;
+  if (!googleCourses.length) await fetchCourses();
+  const course = matchCourse(groupById(act.groupId));
+  if (!course) throw new Error("No encontré el curso en tu Classroom. Conecta y trae las actividades del grupo.");
+  const data = await classroomFetch("/v1/courses/" + course.id + "/courseWork?pageSize=100");
+  const cw = (data.courseWork || []).find(c => (c.title || "").trim().toLowerCase() === act.title.trim().toLowerCase());
+  if (!cw) throw new Error("Esta actividad aún no está publicada en Classroom. Publícala primero o tráela con «Traer actividades de Classroom».");
+  act.courseId = course.id; act.courseworkId = cw.id;
+  if (cw.maxPoints) act.points = cw.maxPoints;
+  const local = state.activities.find(a => a.id === act.id);
+  if (local) { local.courseId = act.courseId; local.courseworkId = act.courseworkId; saveState(); }
+  return act;
+}
+async function fetchAllSubmissions(act) {
+  const out = []; let pageToken = "";
+  do {
+    const data = await classroomFetch("/v1/courses/" + act.courseId + "/courseWork/" + act.courseworkId +
+      "/studentSubmissions?pageSize=100" + (pageToken ? "&pageToken=" + encodeURIComponent(pageToken) : ""));
+    out.push(...(data.studentSubmissions || []));
+    pageToken = data.nextPageToken || "";
+  } while (pageToken);
+  return out;
+}
+async function fetchStudentNames(courseId) {
+  const map = {};
+  try {
+    const data = await classroomFetch("/v1/courses/" + courseId + "/students?pageSize=200");
+    (data.students || []).forEach(st => {
+      if (st.profile) map[st.userId] = st.profile.name.fullName || st.profile.emailAddress || st.userId;
+    });
+  } catch (e) { /* sin nombres: se usa el id */ }
+  return map;
+}
+async function driveFileText(fileId) {
+  const metaResp = await fetch("https://www.googleapis.com/drive/v3/files/" + fileId + "?fields=mimeType,name",
+    { headers: { "Authorization": "Bearer " + googleToken } });
+  if (!metaResp.ok) throw new Error("Drive " + metaResp.status);
+  const meta = await metaResp.json();
+  const mime = meta.mimeType || "";
+  let url = null;
+  if (mime === "application/vnd.google-apps.document" || mime === "application/vnd.google-apps.presentation")
+    url = "https://www.googleapis.com/drive/v3/files/" + fileId + "/export?mimeType=text/plain";
+  else if (mime === "application/vnd.google-apps.spreadsheet")
+    url = "https://www.googleapis.com/drive/v3/files/" + fileId + "/export?mimeType=text/csv";
+  else if (mime.startsWith("text/") || mime === "application/json" || mime === "application/xml")
+    url = "https://www.googleapis.com/drive/v3/files/" + fileId + "?alt=media";
+  if (!url) return null; // PDF, imagen, video… no legible automáticamente
+  const r = await fetch(url, { headers: { "Authorization": "Bearer " + googleToken } });
+  if (!r.ok) throw new Error("Drive " + r.status);
+  return (await r.text()).slice(0, 30000);
+}
+async function submissionContent(sub) {
+  const parts = [], attachments = [];
+  let unreadable = false;
+  if (sub.shortAnswerSubmission && sub.shortAnswerSubmission.answer)
+    parts.push("Respuesta: " + sub.shortAnswerSubmission.answer);
+  if (sub.multipleChoiceSubmission && sub.multipleChoiceSubmission.answer)
+    parts.push("Respuesta: " + sub.multipleChoiceSubmission.answer);
+  const atts = (sub.assignmentSubmission && sub.assignmentSubmission.attachments) || [];
+  for (const att of atts) {
+    if (att.driveFile) {
+      attachments.push(att.driveFile.title || "Archivo de Drive");
+      try {
+        const text = await driveFileText(att.driveFile.id);
+        if (text) parts.push("Archivo «" + (att.driveFile.title || "") + "»:\n" + text);
+        else unreadable = true;
+      } catch (e) { unreadable = true; }
+    } else if (att.link) { attachments.push(att.link.title || att.link.url); unreadable = true; }
+    else if (att.youTubeVideo) { attachments.push("Video: " + (att.youTubeVideo.title || "")); unreadable = true; }
+    else if (att.form) { attachments.push("Formulario"); unreadable = true; }
+  }
+  return { text: parts.join("\n\n").slice(0, 30000), attachments, unreadable, hasSubmission: atts.length > 0 || parts.length > 0 };
+}
+async function geminiGenerate(prompt) {
+  const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + geminiModel() + ":generateContent", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": state.settings.geminiKey },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
+    })
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = (data.error && data.error.message) || ("HTTP " + r.status);
+    if (r.status === 400 || r.status === 401 || r.status === 403)
+      throw new Error("Gemini rechazó la clave o el acceso (" + r.status + "): " + msg);
+    if (r.status === 404) throw new Error("Modelo no encontrado: " + geminiModel() + ". Revisa el modelo en Ajustes.");
+    if (r.status === 429) throw new Error("Cuota de Gemini agotada por ahora (429). Intenta más tarde.");
+    throw new Error("Gemini " + r.status + ": " + msg);
+  }
+  const text = (((data.candidates || [])[0] || {}).content || {}).parts;
+  const raw = text && text[0] ? text[0].text : "";
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) throw new Error("Gemini no devolvió una calificación válida.");
+  const parsed = JSON.parse(match[0]);
+  let grade = Number(parsed.calificacion);
+  if (isNaN(grade) && Array.isArray(parsed.criterios))
+    grade = parsed.criterios.reduce((a, c) => a + (Number(c.puntos) || 0), 0);
+  grade = Math.max(0, Math.min(100, Math.round(grade)));
+  return { grade, feedback: parsed.retroalimentacion || "", criteria: Array.isArray(parsed.criterios) ? parsed.criterios : [] };
+}
+async function testGemini() {
+  const key = $("setGeminiKey").value.trim();
+  if (!key) { $("geminiMsg").textContent = "Pega primero tu clave de Gemini."; return; }
+  state.settings.geminiKey = key;
+  state.settings.geminiModel = $("setGeminiModel").value.trim() || "gemini-3.5-flash-lite";
+  saveState();
+  $("geminiMsg").textContent = "Probando Gemini…";
+  try {
+    const r = await geminiGenerate('Responde solo JSON: {"calificacion":100,"retroalimentacion":"OK","criterios":[]}');
+    $("geminiMsg").textContent = "✓ Gemini responde bien (" + geminiModel() + ").";
+  } catch (e) { $("geminiMsg").textContent = "⚠ " + e.message; }
+}
+async function assignGrade(act, sub, grade100) {
+  const maxPoints = act.points || 100;
+  const scaled = Math.round(grade100 * maxPoints / 100 * 100) / 100;
+  await classroomFetch("/v1/courses/" + act.courseId + "/courseWork/" + act.courseworkId +
+    "/studentSubmissions/" + sub.id + "?updateMask=assignedGrade,draftGrade", {
+    method: "PATCH", body: JSON.stringify({ assignedGrade: scaled, draftGrade: scaled })
+  });
+  return scaled;
+}
+async function returnSubmission(act, sub) {
+  await classroomFetch("/v1/courses/" + act.courseId + "/courseWork/" + act.courseworkId +
+    "/studentSubmissions/" + sub.id + ":return", { method: "POST", body: "{}" });
+}
+function resultCard(r) {
+  const color = r.grade == null ? "" : r.grade >= 80 ? "verde" : r.grade >= 60 ? "amarillo" : "rojo";
+  return `<div class="eval-result">
+    <h4>${esc(r.name)} ${r.grade != null ? `<span class="eval-grade ${color}">${r.grade}/100</span>` : ""}</h4>
+    <p>${esc(r.status)}</p>
+    ${r.feedback ? `<p>${esc(r.feedback)}</p>` : ""}
+    ${r.criteria && r.criteria.length ? `<p class="small">${r.criteria.map(c =>
+      esc(c.criterio || "") + ": " + (c.puntos != null ? c.puntos : "?") + "/" + (c.maximo != null ? c.maximo : "?")).join(" · ")}</p>` : ""}
+    ${r.attachments && r.attachments.length ? `<p class="small">Adjuntos: ${r.attachments.map(esc).join(", ")}</p>` : ""}
+  </div>`;
+}
+async function runEvaluation(act, auto) {
+  showModal(auto ? "⚡ Evaluación automática" : "👁 Evaluación con revisión",
+    `<p><strong>${esc(act.title)}</strong></p><p class="eval-progress" id="evalProgress">Preparando…</p>
+     <div id="evalResults"></div>`, []);
+  const results = [];
+  try {
+    await resolveCoursework(act);
+    evalProgress("Trayendo entregas de Classroom…");
+    const [subs, names] = await Promise.all([fetchAllSubmissions(act), fetchStudentNames(act.courseId)]);
+    const rubric = effectiveRubric(act).text;
+    let i = 0;
+    for (const sub of subs) {
+      i++;
+      const name = names[sub.userId] || sub.userId;
+      evalProgress("Evaluando " + i + " de " + subs.length + " · " + name);
+      const content = await submissionContent(sub);
+      if (!content.hasSubmission) {
+        results.push({ sub, name, grade: null, status: "📭 Sin entrega: no se califica.", attachments: [] });
+        continue;
+      }
+      if (!content.text) {
+        results.push({ sub, name, grade: null, status: "⚠ Contenido no legible automáticamente (PDF/imagen/enlace): revísalo a mano.", attachments: content.attachments });
+        continue;
+      }
+      try {
+        const prompt = "Eres un evaluador justo. Evalúa la entrega de un alumno conforme a la rúbrica, sobre 100.\n\n" +
+          "ACTIVIDAD: " + act.title + "\nINSTRUCCIONES: " + (act.instructions || "—") + "\n\nRÚBRICA:\n" + rubric +
+          (content.unreadable ? "\n\nNota: parte de la entrega no fue legible automáticamente; evalúa solo el contenido legible y menciónalo." : "") +
+          "\n\nENTREGA DEL ALUMNO:\n" + content.text +
+          '\n\nResponde SOLO JSON: {"calificacion":0-100,"retroalimentacion":"breve, en español","criterios":[{"criterio":"nombre","puntos":n,"maximo":n,"comentario":"breve"}]}';
+        const ev = await geminiGenerate(prompt);
+        results.push({ sub, name, grade: ev.grade, feedback: ev.feedback, criteria: ev.criteria,
+          status: "✓ Evaluado por Gemini", attachments: content.attachments, sent: false });
+      } catch (e) {
+        results.push({ sub, name, grade: null, status: "⚠ Error de Gemini: " + e.message, attachments: content.attachments });
+      }
+    }
+    $("evalResults").innerHTML = results.map(resultCard).join("");
+    if (auto) {
+      await sendResults(act, results, true);
+    } else {
+      evalProgress("Revisa las calificaciones. Nada se ha enviado todavía.");
+      showResultsActions(act, results);
+    }
+  } catch (e) {
+    evalProgress("⚠ " + e.message);
+  }
+}
+function showResultsActions(act, results) {
+  const box = $("modalActions"); box.innerHTML = "";
+  const pending = results.filter(r => r.grade != null && !r.sent);
+  const mk = (label, cls, fn) => {
+    const b = document.createElement("button");
+    b.className = "btn " + cls + " menu-btn"; b.textContent = label;
+    b.addEventListener("click", fn); box.appendChild(b);
+  };
+  if (pending.length) {
+    mk("📤 Asignar y devolver a los alumnos (" + pending.length + ")", "primary", () => sendResults(act, results, true));
+    mk("Solo asignar, sin devolver todavía", "ghost", () => sendResults(act, results, false));
+  }
+}
+async function sendResults(act, results, doReturn) {
+  const pending = results.filter(r => r.grade != null && !r.sent);
+  let sent = 0, errors = 0, i = 0;
+  for (const r of pending) {
+    i++;
+    evalProgress("📤 Enviando " + i + " de " + pending.length + " · " + r.name);
+    try {
+      const scaled = await assignGrade(act, r.sub, r.grade);
+      if (doReturn) await returnSubmission(act, r.sub);
+      r.sent = true; sent++;
+      r.status = doReturn ? "✓ Enviada al alumno (" + scaled + "/" + (act.points || 100) + ")"
+                           : "✓ Nota asignada, sin devolver (" + scaled + "/" + (act.points || 100) + ")";
+    } catch (e) {
+      errors++;
+      r.status = "⚠ No se pudo enviar: " + e.message +
+        " Si la actividad se creó desde la web de Classroom, Google puede exigir devolverla a mano ahí.";
+    }
+  }
+  $("evalResults").innerHTML = results.map(resultCard).join("");
+  const noDelivery = results.filter(r => r.status.includes("Sin entrega")).length;
+  const unreadable = results.filter(r => r.status.includes("no legible")).length;
+  const summary = "Enviadas: " + sent + " · Sin entrega: " + noDelivery +
+    " · No legibles: " + unreadable + " · Errores: " + errors;
+  evalProgress("✓ " + summary);
+  addNews(errors ? "amarillo" : "verde", "🤖 Evaluación Gemini · " + act.title, summary);
+  saveState(); renderNews();
+  const box = $("modalActions"); box.innerHTML = "";
+  const b = document.createElement("button");
+  b.className = "btn primary menu-btn"; b.textContent = "Aceptar";
+  b.addEventListener("click", hideModal); box.appendChild(b);
+}
+
 /* ---------- Ajustes / navegación / inicio ---------- */
 function applySettings() {
   document.body.dataset.theme = state.settings.theme || "aurora";
   document.querySelectorAll(".theme-swatch").forEach(b => b.classList.toggle("active", b.dataset.theme === state.settings.theme));
   $("setName").value = state.settings.name || "";
   $("setClientId").value = state.settings.clientId || "";
+  $("setGeminiKey").value = state.settings.geminiKey || "";
+  $("setGeminiModel").value = state.settings.geminiModel || "gemini-3.5-flash-lite";
 }
 function switchTab(name) {
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
@@ -866,9 +1235,13 @@ function init() {
   $("btnSaveSettings").addEventListener("click", () => {
     state.settings.name = $("setName").value.trim() || "Jose";
     state.settings.clientId = $("setClientId").value.trim();
+    state.settings.geminiKey = $("setGeminiKey").value.trim();
+    state.settings.geminiModel = $("setGeminiModel").value.trim() || "gemini-3.5-flash-lite";
+    if (state.settings.geminiModel.startsWith("gemini-2.5")) state.settings.geminiModel = "gemini-3.5-flash-lite";
     saveState(); renderAll();
     $("settingsMsg").textContent = "✓ Ajustes guardados.";
   });
+  $("btnTestGemini").addEventListener("click", testGemini);
   $("btnRestoreGroups").addEventListener("click", () => {
     state.deletedBase = []; saveState(); renderAll();
     $("settingsMsg").textContent = "✓ Grupos base restaurados.";
