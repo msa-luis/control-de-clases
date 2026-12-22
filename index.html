@@ -6,7 +6,7 @@
 <title>Control de Clases</title>
 <meta name="description" content="Control de Clases de Jose Luis Moreno Ortiz — UPB, Ingeniería en Agrobiotecnología, ene–abr 2027">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎓</text></svg>">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body data-theme="aurora">
 <div class="bg-glow" aria-hidden="true"></div>
@@ -262,14 +262,18 @@
 
 <footer>Control de Clases · Hecha para Jose · Los datos se guardan en tu navegador (localStorage)</footer>
 
-<div id="modalBackdrop" class="modal-backdrop" hidden>
-  <div class="modal card" role="dialog" aria-modal="true">
+<div id="modalBackdrop" class="modal-backdrop is-hidden" hidden aria-hidden="true">
+  <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <button type="button" id="modalCloseX" class="modal-close-x" aria-label="Cerrar" title="Cerrar"
+      onclick="var b=document.getElementById('modalBackdrop');b.hidden=true;b.classList.add('is-hidden');b.setAttribute('aria-hidden','true')">✕</button>
     <h2 id="modalTitle"></h2>
     <div id="modalBody"></div>
     <div class="form-actions" id="modalActions"></div>
+    <button type="button" id="modalCloseBtn" class="btn modal-close-bottom"
+      onclick="var b=document.getElementById('modalBackdrop');b.hidden=true;b.classList.add('is-hidden');b.setAttribute('aria-hidden','true')">Cerrar</button>
   </div>
 </div>
 
-<script src="app.js"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

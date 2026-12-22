@@ -693,9 +693,17 @@ function showModal(title, bodyHtml, actions) {
     b.addEventListener("click", () => { hideModal(); if (a.fn) a.fn(); });
     box.appendChild(b);
   });
-  $("modalBackdrop").hidden = false;
+  const backdrop = $("modalBackdrop");
+  backdrop.classList.remove("is-hidden");
+  backdrop.hidden = false;
+  backdrop.removeAttribute("aria-hidden");
 }
-function hideModal() { $("modalBackdrop").hidden = true; }
+function hideModal() {
+  const backdrop = $("modalBackdrop");
+  backdrop.hidden = true;
+  backdrop.classList.add("is-hidden");
+  backdrop.setAttribute("aria-hidden", "true");
+}
 
 /* ---------- Google Classroom (OAuth web, opcional) ----------
    Requiere un client ID tipo "Aplicación web" creado en Google Cloud con
@@ -816,6 +824,7 @@ function renderAll() {
   renderActivities(); renderNews(); renderGrades(); renderExams(); renderSyncStatus();
 }
 function init() {
+  hideModal(); // al cargar, el modal nunca debe bloquear la pantalla
   document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
   document.querySelectorAll("[data-goto]").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.goto)));
   $("calPrev").addEventListener("click", () => { calCursor.setMonth(calCursor.getMonth() - 1); renderCalendar(); });
@@ -871,6 +880,9 @@ function init() {
     ]);
   });
   $("modalBackdrop").addEventListener("click", e => { if (e.target === $("modalBackdrop")) hideModal(); });
+  $("modalCloseX").addEventListener("click", hideModal);
+  $("modalCloseBtn").addEventListener("click", hideModal);
+  document.addEventListener("keydown", e => { if (e.key === "Escape") hideModal(); });
   applyTemplate("general");
   renderAll();
   setInterval(renderHoy, 30000);
